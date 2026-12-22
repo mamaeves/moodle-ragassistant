@@ -1,4 +1,4 @@
-# local_ragassistant — RAG plugin for Moodle 4.5 on LM Studio
+# local_ragassistant — RAG plugin for Moodle 4.5 and LM Studio (OpenAI API)
 
 Document and site page search with answer generation by a local model via LM Studio.  
 Vectors are stored directly in MySQL (JSON field `embedding`), search uses cosine similarity in PHP plus a hybrid with MySQL FULLTEXT.
