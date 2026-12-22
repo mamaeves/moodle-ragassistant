@@ -1,80 +1,78 @@
-# local_ragassistant — RAG-плагин Moodle 4.5 на LM Studio
+# local_ragassistant — RAG plugin for Moodle 4.5 on LM Studio
 
-Поиск по документам и страницам сайта с генерацией ответа локальной моделью через LM Studio.
-Векторы хранятся прямо в MySQL (JSON-поле embedding), поиск — косинусная близость в PHP + гибрид с MySQL FULLTEXT.
+Document and site page search with answer generation by a local model via LM Studio.  
+Vectors are stored directly in MySQL (JSON field `embedding`), search uses cosine similarity in PHP plus a hybrid with MySQL FULLTEXT.
 
-## Состав
+## Components
 
-- `db/install.php` — таблицы `{local_rag_chunks}` (чанки + эмбеддинги + FULLTEXT) и `{local_rag_pages}` (хэши для инкрементальной индексации).
-- `classes/embedder.php` — `/v1/embeddings` и `/v1/chat/completions` к LM Studio.
-- `classes/chunker.php` — разбиение на чанки с перекрытием.
-- `classes/crawler.php` — обход sitemap.xml (в т.ч. sitemap index), извлечение текста страницы.
-- `classes/indexer.php` — индексация сайта и контента Moodle (описания курсов, mod_page, mod_label), инкрементально по md5.
-- `classes/retriever.php` — гибридный поиск: вектор + FULLTEXT (RRF-фьюжн) + опциональный слой FAQ по вашей таблице.
-- `classes/external/rag_query.php` — веб-сервис `local_ragassistant_query` для AJAX/REST.
-- `settings.php` — настройки: URL LM Studio, модели, top-k, порог, размер чанков, sitemap, таблица FAQ.
-- `cli/index.php` — индексатор из консоли.
+- `db/install.php` — creates tables `{local_rag_chunks}` (chunks + embeddings + FULLTEXT) and `{local_rag_pages}` (hashes for incremental indexing).
+- `classes/embedder.php` — handles requests to LM Studio endpoints `/v1/embeddings` and `/v1/chat/completions`.
+- `classes/chunker.php` — splits content into chunks with overlap.
+- `classes/crawler.php` — crawls `sitemap.xml` (including sitemap indexes), extracts page text.
+- `classes/indexer.php` — indexes site and Moodle content (course descriptions, mod_page, mod_label) incrementally using md5 hashes.
+- `classes/retriever.php` — hybrid search: vector + FULLTEXT (RRF fusion) + optional FAQ layer based on your custom table.
+- `classes/external/rag_query.php` — provides the `local_ragassistant_query` web service for AJAX/REST calls.
+- `settings.php` — configuration: LM Studio URL, models, top‑k, threshold, chunk size, sitemap, FAQ table.
+- `cli/index.php` — command‑line indexer.
 
-## Установка
+## Installation
 
-1. Скопируйте папку `ragassistant` в `{moodle}/local/ragassistant`.
-2. Зайдите в Moodle под админом — плагин установится сам (Сайт → Управление сайтом → Уведомления).
-3. В LM Studio загрузите embedding-модель (например `qwen3-embedding-0.6b`) и chat-модель, запустите сервер (порт 1234).
-3a. Если в LM Studio включён API-ключ (Authentication в настройках сервера), укажите его в настройках плагина в поле «API-ключ (Bearer-токен)» — плагин добавит его во все запросы заголовком `Authorization: Bearer <ключ>`.
-4. Настройки плагина: Сайт → Плагины → Локальные → RAG-ассистент:
-   - LM Studio API URL: `http://127.0.0.1:1234/v1`
-   - Embedding model: `qwen3-embedding-0.6b` (после смены модели — переиндексация `--full`)
-   - Chat model: id вашей модели из LM Studio
-   - Sitemap URL: `https://ваш-сайт.ru/sitemap.xml`
-5. Первичная индексация:
+1. Copy the `ragassistant` folder to `{moodle}/local/ragassistant`.
+2. Log in to Moodle as an admin — the plugin will install automatically (Site → Site administration → Notifications).
+3. In LM Studio, load an embedding model (e.g., `qwen3-embedding-0.6b`) and a chat model; start the server (port 1234).  
+   3a. If LM Studio has API key authentication enabled (Authentication in server settings), enter it in the plugin settings under “API key (Bearer token)” — the plugin will add it to all requests in the `Authorization: Bearer <key>` header.
+4. Configure the plugin: Site → Plugins → Locally installed plugins → RAG Assistant:
+   - LM Studio API URL: `http://127.0.0.1:1234/v1`
+   - Embedding model: `qwen3-embedding-0.6b` (changing the model requires a full reindex with `--full`)
+   - Chat model: ID of your model in LM Studio
+   - Sitemap URL: `https://your-site.ru/sitemap.xml`
+5. Initial indexing:
 
-   ```
+   ```bash
    php local/ragassistant/cli/index.php --all
    ```
 
-6. Обновление по крону (каждые 15 минут, инкрементально, быстро):
+6. Schedule incremental updates via cron (every 15 minutes; fast incremental runs):
 
+   ```bash
+   */15 * * * * php /path/to/moodle/local/ragassistant/cli/index.php --site
    ```
-   */15 * * * * php /путь/к/moodle/local/ragassistant/cli/index.php --site
-   ```
 
-7. Создайте токен веб-сервиса: Сайт → Сервер → Веб-сервисы → Управление токенами
-   (пользователь должен иметьcapability `local/ragassistant:use`; по умолчанию — все пользователи и гость).
+7. Create a web service token: Site → Server → Web services → Manage tokens.  
+   The user must have the `local/ragassistant:use` capability (by default, all users and guests are allowed).
 
-## Вызов из JS (на любой странице Moodle)
+## Calling from JavaScript (on any Moodle page)
 
 ```js
 fetch(M.cfg.wwwroot + '/webservice/rest/server.php', {
   method: 'POST',
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   body: new URLSearchParams({
-    wstoken: 'ВАШ_ТОКЕН',
+    wstoken: 'YOUR_TOKEN',
     wsfunction: 'local_ragassistant_query',
     moodlewsrestformat: 'json',
-    question: 'Как записаться на приём?'
+    question: 'How do I sign up for an appointment?'
   })
 }).then(r => r.json()).then(d => {
   if (d.exception) { console.error(d.message); return; }
-  console.log(d.answer);     // текст ответа
+  console.log(d.answer);     // answer text
   console.log(d.sources);    // [{title, url}, ...]
 });
 ```
 
-## Вызов из вашего PHP-бэкенда
+## Calling from your PHP backend
 
 ```
 POST http://moodle.example.ru/webservice/rest/server.php
   wstoken=...&wsfunction=local_ragassistant_query&moodlewsrestformat=json&question=...
 ```
 
-## Таблица FAQ
+## FAQ Table
 
-Если у вас уже есть таблица с парами вопрос-ответ (например, для бота на 200 вопросов), укажите её в
-настройках (без префикса Moodle). Точные совпадения вопроса будут отдаваться как готовые ответы
-без генерации — экономия GPU и мгновенный ответ на типовые вопросы.
+If you already have a table with question‑answer pairs (e.g., for a bot with 200 questions), specify it in the settings (without the Moodle prefix). Exact question matches will be returned as predefined answers without generation — saving GPU resources and providing instant responses for common questions.
 
-## Ограничения
+## Limitations
 
-- До ~20-30 тысяч чанков перебор векторов в PHP занимает десятки миллисекунд. При большем объёме — переходите на Qdrant/pgvector или MySQL 9 VECTOR.
-- Смена embedding-модели меняет размерность векторов: после смены всегда запускайте `--full`.
-- FULLTEXT в MySQL по умолчанию не индексирует слова короче 3 символов и использует стоп-слова; векторный поиск это компенсирует.
+- Up to ~20–30 thousand chunks, vector scanning in PHP takes tens of milliseconds. For larger volumes, switch to Qdrant/pgvector or MySQL 9 VECTOR.
+- Changing the embedding model alters vector dimensionality: always run `--full` after switching models.
+- MySQL FULLTEXT by default does not index words shorter than 3 characters and uses stop words; the vector search compensates for this limitation.
